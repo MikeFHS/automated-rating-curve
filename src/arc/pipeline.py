@@ -862,6 +862,36 @@ def _dem_slopes(configs: Configs, grid: Grid, cells: Cells, by_reach: dict, netw
 
 
 
+#: A UTM zone's CRS as GeoDataFrame.estimate_utm_crs gave it, by (zone, northern): see _utm_crs
+_UTM_CRS: dict = {}
+#: Degrees a centre must lie inside its UTM zone, and from the equator and UTM's latitude limits, to be taken as the
+#: zone's without asking pyproj
+_UTM_MARGIN = 0.01
+
+
+def _utm_crs(feature: gpd.GeoDataFrame):
+    """feature.estimate_utm_crs(): the UTM CRS of the zone holding the centre of its bounds (pyproj's
+    query_utm_crs_info, about 10 ms each). In geographic coordinates, a centre more than _UTM_MARGIN degrees inside
+    a zone (and from the equator and 80 S / 84 N) has no other zone to choose from, so the first such reach of each zone
+    asks pyproj and the others take its answer. This is faster."""
+    crs = feature.crs
+    if crs is None or not crs.is_geographic:
+        return feature.estimate_utm_crs()
+    minx, miny, maxx, maxy = feature.total_bounds
+    x, y = (minx + maxx) / 2.0, (miny + maxy) / 2.0
+    if not (-180.0 <= x < 180.0):
+        return feature.estimate_utm_crs()
+    zone = int((x + 180.0) // 6.0) + 1
+    west = -180.0 + 6.0 * (zone - 1)
+    if not (west + _UTM_MARGIN < x < west + 6.0 - _UTM_MARGIN and _UTM_MARGIN < abs(y)
+            and -80.0 + _UTM_MARGIN < y < 84.0 - _UTM_MARGIN):
+        return feature.estimate_utm_crs()
+    key = (zone, y > 0, crs.to_wkt())
+    if key not in _UTM_CRS:
+        _UTM_CRS[key] = feature.estimate_utm_crs()
+    return _UTM_CRS[key]
+
+
 def _end_point_slopes(configs: Configs, grid: Grid, gdf: gpd.GeoDataFrame, by_reach: dict) -> dict:
     """Each of the run's reaches' end-point slope, NaN where it can't be measured, and if one of them has none, which it
     then takes from its neighbours, every other reach's on the stream raster."""
@@ -882,7 +912,7 @@ def _end_point_slopes(configs: Configs, grid: Grid, gdf: gpd.GeoDataFrame, by_re
         slope = math.nan
         if matches.size:
             feature = gdf.iloc[matches[:1]]  # a reach's first feature counts
-            length = float(feature.to_crs(feature.estimate_utm_crs()).length.iloc[0])
+            length = float(feature.to_crs(_utm_crs(feature)).length.iloc[0])
             slope = end_point_slope(feature.to_crs(grid.reference.crs).geometry.iloc[0], length, dem,
                                     grid.reference.geotransform)
         slopes[int(reach)] = slope
