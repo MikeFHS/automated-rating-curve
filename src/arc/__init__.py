@@ -26,7 +26,7 @@ _ENTRY_POINTS = {'Arc': '.arc', 'Run_Main_Curve_to_GEOJSON_Program_Stream_Vector
 
 __all__ = ['LOG', 'Arc', 'Create_ARC_Streamflow_Input', 'Process_ARC_Geospatial_Data',
            'Run_Main_Curve_to_GEOJSON_Program_Stream_Vector', 'release_freed_memory']
-__version__ = '2026.11.23'
+__version__ = '2026.12.17'
 
 
 def __getattr__(name):
